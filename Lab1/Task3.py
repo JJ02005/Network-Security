@@ -13,7 +13,7 @@ class Gestore(BaseHTTPRequestHandler):
     def do_GET(self):
         pt = self.server.server_port
 
-
+        # standard https endpoints
         if pt == 8443:
             if self.path == '/':
                 self.send_response(200)
@@ -23,6 +23,7 @@ class Gestore(BaseHTTPRequestHandler):
 
                 ck = SimpleCookie(h_c) if h_c else SimpleCookie()
 
+                # check if session cookie is valid
                 if 'id_sess' in ck and ck['id_sess'].value in sess:
                     ut = sess[ck['id_sess'].value]
                     risposta = json.dumps({"user": ut}).encode()
@@ -39,13 +40,13 @@ class Gestore(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
 
-
+        # mTLS endpoint
         elif pt == 8444:
             if self.path == '/whoami':
                 crt = self.connection.getpeercert()
                 cn = ""
 
-
+                # extract common name from client cert
                 if crt and 'subject' in crt:
                     for cp in crt['subject']:
                         if cp[0][0] == 'commonName':
@@ -67,6 +68,7 @@ class Gestore(BaseHTTPRequestHandler):
             lung = int(self.headers.get('Content-Length', 0))
             dati = json.loads(self.rfile.read(lung))
 
+            # verify password and set session cookie
             if dati.get('password') == 'netsec':
                 id_s = str(uuid.uuid4())
                 sess[id_s] = dati.get('user')
@@ -78,8 +80,8 @@ class Gestore(BaseHTTPRequestHandler):
                 self.end_headers()
 
 
+# server on 8443 (normal tls)
 def avvia_1():
-
     srv = ThreadingHTTPServer(('0.0.0.0', 8443), Gestore)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(certfile='cert.pem', keyfile='chiave.pem')
@@ -87,8 +89,8 @@ def avvia_1():
     srv.serve_forever()
 
 
+# server on 8444 (client cert required)
 def avvia_2():
-
     srv = ThreadingHTTPServer(('0.0.0.0', 8444), Gestore)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(certfile='cert.pem', keyfile='chiave.pem')
@@ -96,7 +98,6 @@ def avvia_2():
     ctx.load_verify_locations('ca.crt')
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     srv.serve_forever()
-
 
 
 threading.Thread(target=avvia_1, daemon=True).start()
