@@ -2,7 +2,7 @@ import socket
 import struct
 import zlib
 
-# key from pcap
+# static XOR key recovered from capture
 KEY = bytes.fromhex("139d53cbe5f004eb3b8b9e")
 
 CMD_HANDLE = "0x0015"
@@ -15,7 +15,7 @@ def xor_data(data, key):
 
 
 def make_command_frame(opcode, counter, challenge):
-    # opcode (1B) + counter (2B LE) + challenge (4B) + crc32 (4B LE)
+    # frame layout: opcode (1B) + counter (2B LE) + challenge (4B) + crc32 (4B LE)
     payload = struct.pack("<BH", opcode, counter) + challenge
     crc = zlib.crc32(payload) & 0xFFFFFFFF
     raw_frame = payload + struct.pack("<I", crc)
@@ -35,6 +35,8 @@ def run_server():
             with conn:
                 print(f"Connected: {addr[0]}:{addr[1]}")
                 stream = conn.makefile("r")
+
+                # read challenge notification and send encrypted unlock frame
                 line = stream.readline().strip()
                 if not line:
                     continue
@@ -47,6 +49,7 @@ def run_server():
                 print(f"TX: {reply.strip()}")
                 conn.sendall(reply.encode())
 
+                # decrypt status notification from lock
                 status_line = stream.readline().strip()
                 if status_line:
                     print(f"RX: {status_line}")

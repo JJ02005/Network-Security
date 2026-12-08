@@ -17,8 +17,6 @@ cmd = [
 ]
 
 res = subprocess.run(cmd, capture_output=True, text=True, check=True)
-print("STDERR:", res.stderr)
-print("FIRST 5 LINES:\n", "\n".join(res.stdout.splitlines()[:5]))
 
 rows = []
 malware_ja4 = None

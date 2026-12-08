@@ -1,53 +1,45 @@
 import threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-tk = ""
+token = ""
 
 
-# handler for tor hidden service (localhost)
-class Gest_Tor(BaseHTTPRequestHandler):
+# handler for the local Tor hidden service
+class TorHandler(BaseHTTPRequestHandler):
+
     def do_GET(self):
-        if self.path == '/':
-            self.send_response(200)
-            self.send_header('Content-Length', '0')
-            self.send_header('Connection', 'close')
-            self.end_headers()
-        else:
-            self.send_response(404)
-            self.send_header('Content-Length', '0')
-            self.send_header('Connection', 'close')
-            self.end_headers()
+        status = 200 if self.path == '/' else 404
+        self.send_response(status)
+        self.send_header('Content-Length', '0')
+        self.send_header('Connection', 'close')
+        self.end_headers()
 
     def do_POST(self):
-        global tk
-        # save token sent via post
+        global token
         if self.path == '/claim':
-            l = int(self.headers.get('Content-Length', 0))
-            tk = self.rfile.read(l).decode()
+            length = int(self.headers.get('Content-Length', 0))
+            token = self.rfile.read(length).decode()
             self.send_response(200)
-            self.send_header('Content-Length', '0')
-            self.send_header('Connection', 'close')
-            self.end_headers()
         else:
             self.send_response(404)
-            self.send_header('Content-Length', '0')
-            self.send_header('Connection', 'close')
-            self.end_headers()
+
+        self.send_header('Content-Length', '0')
+        self.send_header('Connection', 'close')
+        self.end_headers()
 
 
-# handler for vpn interface
-class Gest_VPN(BaseHTTPRequestHandler):
+# handler for the VPN interface
+class VPNHandler(BaseHTTPRequestHandler):
+
     def do_GET(self):
-        global tk
-        # return saved token
         if self.path == '/claim':
-            r = tk.encode()
+            body = token.encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
-            self.send_header('Content-Length', str(len(r)))
+            self.send_header('Content-Length', str(len(body)))
             self.send_header('Connection', 'close')
             self.end_headers()
-            self.wfile.write(r)
+            self.wfile.write(body)
         else:
             self.send_response(404)
             self.send_header('Content-Length', '0')
@@ -55,17 +47,16 @@ class Gest_VPN(BaseHTTPRequestHandler):
             self.end_headers()
 
 
-# local server for tor
-def run_t():
-    s = ThreadingHTTPServer(('127.0.0.1', 8080), Gest_Tor)
-    s.serve_forever()
+def run_tor():
+    server = ThreadingHTTPServer(('127.0.0.1', 8080), TorHandler)
+    server.serve_forever()
 
 
-# public/vpn server
-def run_v():
-    s = ThreadingHTTPServer(('0.0.0.0', 8090), Gest_VPN)
-    s.serve_forever()
+def run_vpn():
+    server = ThreadingHTTPServer(('0.0.0.0', 8090), VPNHandler)
+    server.serve_forever()
 
 
-threading.Thread(target=run_t, daemon=True).start()
-run_v()
+if __name__ == '__main__':
+    threading.Thread(target=run_tor, daemon=True).start()
+    run_vpn()

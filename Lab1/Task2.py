@@ -2,190 +2,127 @@ import json
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
+notes = {}
+next_id = 1
 
-dizionario_note = {}
-prossimo_id = 1
 
+class APIHandler(BaseHTTPRequestHandler):
 
-class MioServerHTTP(BaseHTTPRequestHandler):
-
-    # Helper method to send HTTP responses with an optional JSON body
-    def invia_risposta(self, codice, corpo_json=None):
-
-        self.send_response(codice)
-        if corpo_json != None:
+    def send_json(self, status, payload=None):
+        self.send_response(status)
+        if payload is not None:
+            body = json.dumps(payload).encode('utf-8')
             self.send_header('Content-Type', 'application/json')
-
-            byte_corpo = corpo_json.encode('utf-8')
-            self.send_header('Content-Length', str(len(byte_corpo)))
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
-            self.wfile.write(byte_corpo)
+            self.wfile.write(body)
         else:
             self.end_headers()
 
-    # Handle incoming GET requests based on the URL path
     def do_GET(self):
-        url_diviso = urlparse(self.path)
-        percorso = url_diviso.path
+        parsed = urlparse(self.path)
+        path = parsed.path
 
+        if path == '/':
+            self.send_json(200)
 
-        print(f"DEBUG: Ricevuta richiesta GET per il percorso -> {percorso}")
+        elif path == '/echo':
+            params = parse_qs(parsed.query)
+            msg = params['msg'][0] if 'msg' in params else ""
+            self.send_json(200, {"msg": msg})
 
-        if percorso == '/':
-            # Root endpoint, just return 200 OK
-            self.invia_risposta(200)
-
-        # Extract the 'msg' parameter from the query string and return it as JSON
-        elif percorso == '/echo':
-            parametri = parse_qs(url_diviso.query)
-
-            if 'msg' in parametri:
-                messaggio = parametri['msg'][0]
-            else:
-                messaggio = ""
-
-            diz_risposta = {"msg": messaggio}
-            self.invia_risposta(200, json.dumps(diz_risposta))
-
-        # Retrieve a specific note by extracting its ID from the URL
-        elif percorso.startswith('/notes/'):
-
-            pezzi_path = percorso.split('/')
-            id_testo = pezzi_path[-1]
-
+        elif path.startswith('/notes/'):
             try:
-                id_nota = int(id_testo)
+                note_id = int(path.split('/')[-1])
             except ValueError:
-                print("DEBUG: Errore, l'id inserito non è un numero!")
-                self.invia_risposta(404)
+                self.send_json(404)
                 return
 
-            # Return the note if it exists, otherwise 404
-            if id_nota in dizionario_note:
-                testo_salvato = dizionario_note[id_nota]
-                risposta_json = {"id": id_nota, "text": testo_salvato}
-                self.invia_risposta(200, json.dumps(risposta_json))
+            if note_id in notes:
+                self.send_json(200, {"id": note_id, "text": notes[note_id]})
             else:
-                self.invia_risposta(404)
+                self.send_json(404)
 
-        elif percorso == '/notes':
-
-            # GET on the collection itself is not supported
-            self.invia_risposta(405)
+        elif path == '/notes':
+            self.send_json(405)
 
         else:
-            # Fallback for unknown paths
-            self.invia_risposta(404)
+            self.send_json(404)
 
-    # Handle POST requests to create new notes
     def do_POST(self):
-        url_diviso = urlparse(self.path)
-        percorso = url_diviso.path
+        path = urlparse(self.path).path
 
-        if percorso == '/notes':
-            tipo_contenuto = self.headers.get('Content-Type', '')
-            print(f"DEBUG: Tipo di contenuto ricevuto = {tipo_contenuto}")
-
-            # Enforce the application/json content type
-            if 'application/json' not in tipo_contenuto:
-                self.invia_risposta(415)
+        if path == '/notes':
+            content_type = self.headers.get('Content-Type', '')
+            if 'application/json' not in content_type:
+                self.send_json(415)
                 return
 
-            lunghezza = self.headers.get('Content-Length', '0')
-            lunghezza_int = int(lunghezza)
-
-            if lunghezza_int == 0:
-                self.invia_risposta(400)
+            length = int(self.headers.get('Content-Length', '0'))
+            if length == 0:
+                self.send_json(400)
                 return
 
-            corpo_richiesta = self.rfile.read(lunghezza_int)
-
-            # Parse and validate the incoming JSON payload
+            # parse and validate JSON body
             try:
-                dati_json = json.loads(corpo_richiesta)
-            except Exception as e:
-                print("DEBUG: Il JSON è malformato", e)
-                self.invia_risposta(400)
+                data = json.loads(self.rfile.read(length))
+            except Exception:
+                self.send_json(400)
                 return
 
-            # Ensure the 'text' field is present and is a string
-            if "text" not in dati_json:
-                self.invia_risposta(400)
+            if "text" not in data or not isinstance(data["text"], str):
+                self.send_json(400)
                 return
 
+            global next_id
+            note_id = next_id
+            notes[note_id] = data["text"]
+            next_id += 1
 
-            if type(dati_json["text"]) != str:
-                self.invia_risposta(400)
-                return
+            self.send_json(201, {"id": note_id})
 
-            # Save the new note and increment the global ID counter
-            global prossimo_id
-            mio_id = prossimo_id
-            dizionario_note[mio_id] = dati_json["text"]
-            prossimo_id = prossimo_id + 1
-
-            # Return the newly created note's ID
-            risposta = {"id": mio_id}
-            self.invia_risposta(201, json.dumps(risposta))
-
-        elif percorso.startswith('/notes/'):
-
-            # POST on specific items is not allowed
-            self.invia_risposta(405)
+        elif path.startswith('/notes/'):
+            self.send_json(405)
         else:
-            self.invia_risposta(404)
+            self.send_json(404)
 
-    # Handle DELETE requests to remove a specific note by ID
     def do_DELETE(self):
-        url_diviso = urlparse(self.path)
-        percorso = url_diviso.path
+        path = urlparse(self.path).path
 
-        if percorso.startswith('/notes/'):
-            pezzi_path = percorso.split('/')
-            id_testo = pezzi_path[-1]
-
+        if path.startswith('/notes/'):
             try:
-                id_nota = int(id_testo)
+                note_id = int(path.split('/')[-1])
             except ValueError:
-                self.invia_risposta(404)
+                self.send_json(404)
                 return
 
-            # Delete the note if found and return 204 No Content
-            if id_nota in dizionario_note:
-
-                del dizionario_note[id_nota]
-                self.invia_risposta(204)
+            if note_id in notes:
+                del notes[note_id]
+                self.send_json(204)
             else:
-                self.invia_risposta(404)
+                self.send_json(404)
 
-        elif percorso == '/notes':
-            self.invia_risposta(405)
+        elif path == '/notes':
+            self.send_json(405)
         else:
-            self.invia_risposta(404)
+            self.send_json(404)
 
-    # Reject any PUT requests with a 405 Method Not Allowed
     def do_PUT(self):
-
         if self.path == '/notes' or self.path.startswith('/notes/'):
-            self.invia_risposta(405)
+            self.send_json(405)
         else:
-            self.invia_risposta(404)
+            self.send_json(404)
 
 
-# Initialize and start the HTTP server on port 8080
-def avvia_server():
-    indirizzo = ('0.0.0.0', 8080)
-    mio_server = HTTPServer(indirizzo, MioServerHTTP)
-    print("=== Server HTTP in ascolto sulla porta 8080 ===")
-
+def run_server():
+    server = HTTPServer(('0.0.0.0', 8080), APIHandler)
+    print("HTTP server listening on port 8080...")
     try:
-
-        mio_server.serve_forever()
+        server.serve_forever()
     except KeyboardInterrupt:
-        print("\nChiusura server...")
-
-    mio_server.server_close()
+        print("\nShutting down server.")
+    server.server_close()
 
 
 if __name__ == '__main__':
-    avvia_server()
+    run_server()
